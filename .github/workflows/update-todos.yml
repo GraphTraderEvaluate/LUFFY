@@ -1,0 +1,131 @@
+name: Update TODO README
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-todo-list:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out dev branch
+        uses: actions/checkout@v4
+        with:
+          ref: dev
+          fetch-depth: 0
+
+      - name: Fetch main
+        run: git fetch origin main:refs/remotes/origin/main
+
+      - name: Update README TODO section
+        run: |
+          python - <<'PY'
+          import re
+          import subprocess
+          from pathlib import Path
+
+          readme_path = Path('README.md')
+          original = readme_path.read_text()
+          lines = original.splitlines()
+
+          title = '### 📝 Complete TODO List'
+          title_index = lines.index(title)
+          next_heading = next(
+              i for i in range(title_index + 1, len(lines))
+              if lines[i].startswith('## ')
+          )
+
+          entry_re = re.compile(
+              r'^- \[ \] \*\*(?P<path>.+):(?P<line>\d+)\*\* - (?P<text>.*)$'
+          )
+          todo_re = re.compile(r'^\s*#\s*TODO\b\s*:?\s*(.*)$')
+
+          changed_paths = subprocess.check_output(
+              ['git', 'diff', '--name-only', 'origin/main..HEAD', '--', '*.py'],
+              text=True,
+          ).splitlines()
+          changed_paths = {p for p in changed_paths if p.endswith('.py')}
+          print('Changed Python files:', sorted(changed_paths))
+
+          entries = []
+          for i in range(title_index + 1, next_heading):
+              match = entry_re.match(lines[i])
+              if not match:
+                  continue
+              path = match.group('path')
+              if path in changed_paths:
+                  continue
+              entries.append({
+                  'path': path,
+                  'line': int(match.group('line')),
+                  'raw': lines[i],
+                  'generated': False,
+              })
+
+          for path in sorted(changed_paths):
+              try:
+                  source = subprocess.check_output(
+                      ['git', 'show', f'HEAD:{path}'], text=True
+                  )
+              except subprocess.CalledProcessError:
+                  print('Deleted file, removing its TODO entries:', path)
+                  continue
+
+              for line_number, line in enumerate(source.splitlines(), 1):
+                  match = todo_re.match(line)
+                  if not match:
+                      continue
+                  text = match.group(1).strip()
+                  if not text:
+                      continue
+                  raw = f'- [ ] **{path}:{line_number}** - {text}'
+                  entries.append({
+                      'path': path,
+                      'line': line_number,
+                      'raw': raw,
+                      'generated': True,
+                  })
+                  print(f'{path}:{line_number} - {text}')
+
+          entries.sort(key=lambda entry: (entry['path'], entry['line']))
+          new_entry_lines = [entry['raw'] for entry in entries]
+
+          body_start = title_index + 1
+          body_end = next_heading
+          first_entry = next(
+              i for i in range(body_start, body_end)
+              if entry_re.match(lines[i])
+          )
+
+          new_lines = []
+          inserted = False
+          for i in range(body_start, body_end):
+              if entry_re.match(lines[i]):
+                  if not inserted:
+                      new_lines.extend(new_entry_lines)
+                      inserted = True
+                  continue
+              new_lines.append(lines[i])
+
+          updated = lines[:body_start] + new_lines + lines[body_end:]
+          updated_text = '\n'.join(updated)
+          if original.endswith('\n'):
+              updated_text += '\n'
+
+          readme_path.write_text(updated_text)
+          print(f'TODO entries after update: {len(entries)}')
+          PY
+
+          git diff -- README.md > /tmp/readme-todo.diff
+          cat /tmp/readme-todo.diff
+          if ! git diff --quiet -- README.md; then
+            git config user.name 'GitHub Actions'
+            git config user.email 'github-actions@users.noreply.github.com'
+            git add README.md
+            git commit -m 'docs: update TODO list from dev implementation changes'
+            git push origin HEAD:dev
+          else
+            echo 'README.md is already up to date.'
+          fi
