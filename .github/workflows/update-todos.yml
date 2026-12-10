@@ -1,13 +1,15 @@
 name: Update TODO README
 
 on:
-  workflow_dispatch:
+  push:
+    branches: [dev]
 
 permissions:
   contents: write
 
 jobs:
   update-todo-list:
+    if: contains(github.event.head_commit.message, 'trigger TODO update')
     runs-on: ubuntu-latest
     steps:
       - name: Check out dev branch
@@ -61,7 +63,6 @@ jobs:
                   'path': path,
                   'line': int(match.group('line')),
                   'raw': lines[i],
-                  'generated': False,
               })
 
           for path in sorted(changed_paths):
@@ -85,7 +86,6 @@ jobs:
                       'path': path,
                       'line': line_number,
                       'raw': raw,
-                      'generated': True,
                   })
                   print(f'{path}:{line_number} - {text}')
 
