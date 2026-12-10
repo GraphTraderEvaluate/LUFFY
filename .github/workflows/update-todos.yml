@@ -94,11 +94,6 @@ jobs:
 
           body_start = title_index + 1
           body_end = next_heading
-          first_entry = next(
-              i for i in range(body_start, body_end)
-              if entry_re.match(lines[i])
-          )
-
           new_lines = []
           inserted = False
           for i in range(body_start, body_end):
